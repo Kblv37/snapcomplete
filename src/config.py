@@ -18,6 +18,7 @@ DEFAULT_SETTINGS = {
     "max_suggestions": 3,
     "snippets": {},
     "start_with_windows": False,
+    "check_updates_on_startup": True,
     "overlay_opacity": 0.88,
     "font_size": 13,
     "padding_x": 10,
@@ -64,7 +65,7 @@ class AppConfig:
     def _validate(cls, values: dict) -> dict:
         result = {}
         for key in ("append_space_on_accept", "show_tab_hint", "use_ngrams", "border_enabled",
-                    "start_with_windows"):
+                    "start_with_windows", "check_updates_on_startup"):
             if key in values:
                 result[key] = bool(values[key])
         corner = values.get("fallback_corner")

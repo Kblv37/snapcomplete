@@ -11,6 +11,7 @@ snapcomplete is a fast, lightweight, system-wide autocomplete utility for Window
 - Unicode snippets, configurable from the on-demand settings window.
 - EN/RU last-word layout fixer with Ctrl+Alt+L.
 - Native Win32 tray icon, a silent `run_hidden.vbs` launcher, and a single-instance mutex.
+- One-shot GitHub Releases update checks from the tray or Settings, with an optional startup check and no polling loop.
 - Personal words, snippets, and settings remain on the local machine.
 
 ## Hotkeys
@@ -48,7 +49,7 @@ wscript.exe .\run_hidden.vbs
 
 The first run creates `data/config.json` and empty local `data/user_words.txt`, `data/user_bigrams.txt`, and `data/user_trigrams.txt` files. These files are ignored by Git. `data/config.example.json` is a safe template with a sample snippet; copy settings by editing it or through the Settings window. The public base dictionaries are `data/en.txt`, `data/ru.txt`, `data/uz.txt`, and the small `data/words.txt` starter list. Dictionary source and licensing notes are in [data/DICTIONARY_SOURCES.md](data/DICTIONARY_SOURCES.md).
 
-snapcomplete is designed for negligible battery and RAM impact: there are no polling loops, predictions are debounced, and learned data is written in batches. Prediction and learning stay entirely on-device; no typed text or learned data is sent over the network.
+snapcomplete is designed for negligible battery and RAM impact: there are no polling loops, predictions are debounced, and learned data is written in batches. Prediction and learning stay entirely on-device. The optional startup release check contacts GitHub for version metadata only; typed text, settings, snippets, and learned data are never sent.
 
 ## License
 

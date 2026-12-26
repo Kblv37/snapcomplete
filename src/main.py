@@ -15,6 +15,7 @@ if __package__:
     from .predictor import PrefixPredictor
     from .settings_gui import SettingsWindow
     from .tray import TrayIcon
+    from .updater import check_for_update
     from .worker import DebouncedWorker
 else:
     from config import AppConfig
@@ -24,6 +25,7 @@ else:
     from predictor import PrefixPredictor
     from settings_gui import SettingsWindow
     from tray import TrayIcon
+    from updater import check_for_update
     from worker import DebouncedWorker
 
 DEBUG_LOGGING = os.environ.get("AUTOCOMPLETE_DEBUG", "0").casefold() in {"1", "true", "yes"}
@@ -74,12 +76,22 @@ def _run_application():
 
     settings_window.on_reload = reload_dictionaries
     tray = TrayIcon(settings_window.open, hook.toggle_pause, reload_dictionaries,
-                    hook.request_quit, lambda: hook.paused)
+                    hook.request_quit, lambda: hook.paused, check_updates=check_for_update)
     try:
         tray.start()
     except RuntimeError as exc:
         log.warning("Tray icon unavailable: %s", exc)
         tray = None
+
+    if config.get("check_updates_on_startup", True) and tray is not None:
+        def startup_update_check():
+            release = check_for_update()
+            if release is not None and release.get("update_available"):
+                tray.show_update_available(release)
+
+        update_timer = threading.Timer(3.0, startup_update_check)
+        update_timer.daemon = True
+        update_timer.start()
 
     hook.on_exit = shutdown
     hook.run()
