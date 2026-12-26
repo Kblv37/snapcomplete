@@ -1,0 +1,35 @@
+{
+  "append_space_on_accept": false,
+  "fallback_corner": "bottom-left",
+  "display_mode": "full",
+  "show_tab_hint": true,
+  "debounce_ms": 250,
+  "min_word_commits": 3,
+  "use_ngrams": true,
+  "max_suggestions": 3,
+  "snippets": {
+    "/hi": "Hello! "
+  },
+  "start_with_windows": false,
+  "overlay_opacity": 0.88,
+  "font_size": 13,
+  "padding_x": 10,
+  "padding_y": 4,
+  "border_enabled": true,
+  "border_width": 1,
+  "border_color": "#555555",
+  "bg_color": "#1E1E1E",
+  "text_color": "#E0E0E0",
+  "blacklist": [
+    "wt.exe",
+    "windowsterminal.exe",
+    "cmd.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "code.exe",
+    "wezterm.exe",
+    "keepass.exe",
+    "1password.exe",
+    "bitwarden.exe"
+  ]
+}

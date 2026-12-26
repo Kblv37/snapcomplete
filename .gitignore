@@ -1,0 +1,15 @@
+# Local environments and generated artifacts
+.venv/
+__pycache__/
+*.py[cod]
+*.tmp
+*.log
+.env
+onnxruntime_profile_*.json
+
+# Per-user settings and learned/private language data
+data/config.json
+data/user_words.txt
+data/user_bigrams.txt
+data/user_trigrams.txt
+
