@@ -11,6 +11,7 @@
     "/hi": "Hello! "
   },
   "start_with_windows": false,
+  "check_updates_on_startup": true,
   "overlay_opacity": 0.88,
   "font_size": 13,
   "padding_x": 10,

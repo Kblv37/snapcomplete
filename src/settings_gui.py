@@ -9,9 +9,11 @@ import threading
 from pathlib import Path
 
 if __package__:
-    from .constants import APP_NAME
+    from .constants import APP_NAME, APP_VERSION
+    from .updater import check_for_update
 else:
-    from constants import APP_NAME
+    from constants import APP_NAME, APP_VERSION
+    from updater import check_for_update
 
 log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,7 +79,7 @@ class SettingsWindow:
 
             initial = self.config.snapshot()
             root = tk.Tk()
-            root.title(f"{APP_NAME} Settings")
+            root.title(f"{APP_NAME} v{APP_VERSION} Settings")
             root.geometry("640x760")
             root.minsize(560, 620)
             root.attributes("-topmost", True)
@@ -126,6 +128,7 @@ class SettingsWindow:
 
             append_space = checkbox(general, "Append space after Tab", initial["append_space_on_accept"])
             start_windows = checkbox(general, "Start with Windows", initial.get("start_with_windows", False))
+            startup_updates = checkbox(general, "Check for updates on startup", initial.get("check_updates_on_startup", True))
             corner = choice(general, "Fallback position", initial["fallback_corner"],
                             ("bottom-left", "bottom-right", "top-left", "top-right", "mouse"))
             display = choice(general, "Overlay display", initial["display_mode"], ("full", "suffix"))
@@ -134,6 +137,56 @@ class SettingsWindow:
             min_commits = number(general, "Unknown word commits to learn", initial["min_word_commits"], 1, 20)
             use_ngrams = checkbox(general, "Learn and use phrase context", initial["use_ngrams"])
             max_suggestions = number(general, "Maximum suggestions", initial.get("max_suggestions", 3), 1, 3)
+
+            version_row = next_row()
+            ttk.Label(general, text=f"Current version: v{APP_VERSION}").grid(
+                row=version_row, column=0, sticky="w", pady=3)
+            update_status = tk.StringVar(value="")
+            ttk.Label(general, textvariable=update_status).grid(row=version_row, column=1, sticky="w", pady=3)
+            release_url = {"value": None}
+            update_buttons = ttk.Frame(general)
+            update_buttons.grid(row=next_row(), column=0, columnspan=2, sticky="w", pady=(0, 4))
+            release_button = ttk.Button(update_buttons, text="Open release page", state="disabled")
+            release_button.pack(side="left", padx=(0, 6))
+            check_button = ttk.Button(update_buttons, text="Check for updates")
+            check_button.pack(side="left")
+
+            def open_release_page():
+                if release_url["value"]:
+                    import webbrowser
+                    webbrowser.open(release_url["value"])
+
+            release_button.configure(command=open_release_page)
+
+            def check_updates():
+                check_button.configure(state="disabled")
+                update_status.set("Checking...")
+
+                def check_in_background():
+                    release = check_for_update()
+
+                    def show_result():
+                        check_button.configure(state="normal")
+                        if release is None:
+                            update_status.set("Check failed")
+                            release_button.configure(state="disabled")
+                        elif release.get("update_available"):
+                            release_url["value"] = release.get("html_url")
+                            update_status.set(f"Update available: v{release['version']}")
+                            release_button.configure(state="normal")
+                        else:
+                            update_status.set("Up to date")
+                            release_url["value"] = release.get("html_url")
+                            release_button.configure(state="normal" if release_url["value"] else "disabled")
+
+                    try:
+                        root.after(0, show_result)
+                    except (tk.TclError, RuntimeError):
+                        pass
+
+                threading.Thread(target=check_in_background, name="snapcomplete-update-check", daemon=True).start()
+
+            check_button.configure(command=check_updates)
 
             current = next_row()
             ttk.Label(general, text="Overlay opacity").grid(row=current, column=0, sticky="w", pady=3)
@@ -304,6 +357,7 @@ class SettingsWindow:
                     updated = {
                         "append_space_on_accept": append_space.get(),
                         "start_with_windows": startup_enabled,
+                        "check_updates_on_startup": startup_updates.get(),
                         "fallback_corner": corner.get(),
                         "display_mode": display.get(),
                         "show_tab_hint": show_hint.get(),

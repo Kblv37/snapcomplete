@@ -1,0 +1,28 @@
+name: Publish release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package public application files
+        shell: bash
+        run: |
+          archive="snapcomplete-${GITHUB_REF_NAME}.zip"
+          zip -r "$archive" \
+            src scripts run_hidden.vbs README.md requirements.txt LICENSE .gitignore \
+            data/DICTIONARY_SOURCES.md data/config.example.json \
+            data/en.txt data/ru.txt data/uz.txt data/words.txt
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: snapcomplete-${{ github.ref_name }}.zip
+          generate_release_notes: true

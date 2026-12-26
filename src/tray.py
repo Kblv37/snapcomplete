@@ -5,12 +5,13 @@ import ctypes
 import logging
 import os
 import threading
+import webbrowser
 from ctypes import wintypes
 
 if __package__:
-    from .constants import APP_NAME
+    from .constants import APP_NAME, APP_VERSION
 else:
-    from constants import APP_NAME
+    from constants import APP_NAME, APP_VERSION
 
 log = logging.getLogger(__name__)
 if os.name != "nt":
@@ -82,6 +83,8 @@ user32.DestroyMenu.argtypes = [wintypes.HMENU]
 user32.DestroyMenu.restype = wintypes.BOOL
 user32.LoadIconW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR]
 user32.LoadIconW.restype = wintypes.HICON
+user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
+user32.MessageBoxW.restype = ctypes.c_int
 user32.PostQuitMessage.argtypes = [ctypes.c_int]
 user32.PostQuitMessage.restype = None
 shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(NOTIFYICONDATAW)]
@@ -93,19 +96,23 @@ WM_APP_TRAY = 0x8030
 WM_APP_TRAY_CLOSE = 0x8031
 WM_LBUTTONUP, WM_LBUTTONDBLCLK, WM_RBUTTONUP, WM_CONTEXTMENU = 0x0202, 0x0203, 0x0205, 0x007B
 NIM_ADD, NIM_DELETE, NIM_SETVERSION = 0, 2, 4
-NIF_MESSAGE, NIF_ICON, NIF_TIP = 1, 2, 4
+NIF_MESSAGE, NIF_ICON, NIF_TIP, NIF_INFO = 1, 2, 4, 0x10
+NIIF_INFO = 1
 IDI_APPLICATION = 32512
 TPM_RETURNCMD, TPM_RIGHTBUTTON = 0x0100, 0x0002
-ID_SETTINGS, ID_PAUSE, ID_RELOAD, ID_QUIT = 1001, 1002, 1003, 1004
+ID_SETTINGS, ID_PAUSE, ID_RELOAD, ID_QUIT, ID_UPDATE = 1001, 1002, 1003, 1004, 1005
+MB_YESNO, MB_ICONQUESTION, IDYES = 0x0004, 0x0020, 6
 
 
 class TrayIcon:
-    def __init__(self, open_settings, toggle_pause, reload_dictionaries, quit_app, is_paused):
+    def __init__(self, open_settings, toggle_pause, reload_dictionaries, quit_app, is_paused,
+                 check_updates=None):
         self.open_settings = open_settings
         self.toggle_pause = toggle_pause
         self.reload_dictionaries = reload_dictionaries
         self.quit_app = quit_app
         self.is_paused = is_paused
+        self.check_updates = check_updates
         self._thread = None
         self._ready = threading.Event()
         self._hwnd = None
@@ -133,6 +140,7 @@ class TrayIcon:
         user32.AppendMenuW(menu, 0, ID_SETTINGS, "Settings (Ctrl+Alt+S)")
         user32.AppendMenuW(menu, 0, ID_PAUSE, paused_label)
         user32.AppendMenuW(menu, 0, ID_RELOAD, "Reload dictionaries")
+        user32.AppendMenuW(menu, 0, ID_UPDATE, "Check for updates")
         user32.AppendMenuW(menu, 0, ID_QUIT, "Quit (Ctrl+Alt+Q)")
         point = POINT()
         user32.GetCursorPos(ctypes.byref(point))
@@ -146,8 +154,48 @@ class TrayIcon:
             self.toggle_pause()
         elif command == ID_RELOAD:
             self.reload_dictionaries()
+        elif command == ID_UPDATE:
+            self._start_update_check()
         elif command == ID_QUIT:
             self.quit_app()
+
+    def _start_update_check(self):
+        if self.check_updates is None:
+            return
+        threading.Thread(target=self._check_updates, name="snapcomplete-release-check", daemon=True).start()
+
+    def _check_updates(self):
+        try:
+            release = self.check_updates()
+        except Exception as exc:
+            log.debug("Release check callback failed: %s", exc)
+            release = None
+        if release is None:
+            self._show_balloon("Update check", "Could not reach GitHub. Try again later.")
+        elif not release.get("update_available"):
+            self._show_balloon("Update check", f"{APP_NAME} v{APP_VERSION} is up to date.")
+        else:
+            self.show_update_available(release)
+
+    def show_update_available(self, release):
+        version = release.get("version", "")
+        release_url = release.get("html_url", "")
+        body = release.get("body", "")
+        notes = " ".join(body.split())[:500]
+        message = f"Version v{version} is available.\n\n{notes}\n\nOpen the release page?" if notes else \
+            f"Version v{version} is available.\n\nOpen the release page?"
+        answer = user32.MessageBoxW(None, message, f"{APP_NAME} update", MB_YESNO | MB_ICONQUESTION)
+        if answer == IDYES and release_url:
+            webbrowser.open(release_url)
+
+    def _show_balloon(self, title: str, message: str):
+        if not self._nid:
+            return
+        self._nid.uFlags = NIF_INFO
+        self._nid.szInfoTitle = title[:63]
+        self._nid.szInfo = message[:255]
+        self._nid.dwInfoFlags = NIIF_INFO
+        shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(self._nid))
 
     def _window_proc(self, hwnd, message, wparam, lparam):
         if message == WM_APP_TRAY:
@@ -195,7 +243,7 @@ class TrayIcon:
         nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP
         nid.uCallbackMessage = WM_APP_TRAY
         nid.hIcon = icon
-        nid.szTip = APP_NAME
+        nid.szTip = f"{APP_NAME} v{APP_VERSION}"
         self._nid = nid
         if not shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid)):
             log.error("Shell_NotifyIconW(NIM_ADD) failed: %d", ctypes.get_last_error())
