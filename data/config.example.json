@@ -1,6 +1,6 @@
 {
   "append_space_on_accept": false,
-  "fallback_corner": "bottom-left",
+  "fallback_corner": "bottom-right",
   "display_mode": "full",
   "show_tab_hint": true,
   "debounce_ms": 250,
@@ -12,6 +12,7 @@
   },
   "start_with_windows": false,
   "check_updates_on_startup": true,
+  "language": "en",
   "overlay_opacity": 0.88,
   "font_size": 13,
   "padding_x": 10,

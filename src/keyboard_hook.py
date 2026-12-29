@@ -9,6 +9,10 @@ from collections import deque
 from ctypes import wintypes
 
 log = logging.getLogger(__name__)
+if __package__:
+    from .pause_state import PauseState
+else:
+    from pause_state import PauseState
 if os.name != "nt":
     raise OSError("keyboard_hook requires Windows")
 
@@ -107,6 +111,7 @@ class KeyboardHook:
     def __init__(self, on_context, on_accept, *, on_keypress=None, on_word_commit=None,
                  on_word_accept=None, on_word_unlearn=None, on_exit=None,
                  on_settings=None, on_cycle_candidates=None, config=None,
+                 on_pause_changed=None,
                  blacklist=("wt.exe", "windowsterminal.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "code.exe", "wezterm.exe", "keepass.exe", "1password.exe", "bitwarden.exe")):
         self.on_context, self.on_accept = on_context, on_accept
         self.on_keypress = on_keypress
@@ -117,10 +122,11 @@ class KeyboardHook:
         self.on_settings = on_settings
         self.on_cycle_candidates = on_cycle_candidates
         self.config = config
+        self.on_pause_changed = on_pause_changed
         self.blacklist = {p.casefold() for p in blacklist}
         self.buffer = ""
         self.context_words = deque(maxlen=2)
-        self.paused = False
+        self.pause_state = PauseState()
         self.last_committed_word: str | None = None
         self.last_committed_process: str | None = None
         self.last_committed_context: tuple[str, ...] = ()
@@ -143,12 +149,24 @@ class KeyboardHook:
         self.blacklist = {item.casefold() for item in values.get("blacklist", [])}
 
     def toggle_pause(self):
-        self.paused = not self.paused
+        self.set_paused(not self.pause_state.paused)
+
+    @property
+    def paused(self):
+        return self.pause_state.paused
+
+    def set_paused(self, paused: bool):
+        paused = bool(paused)
+        if not self.pause_state.set(paused):
+            return
         if self.paused:
+            self.buffer = ""
+            self.context_words.clear()
             if self.on_keypress:
                 self.on_keypress()
-        else:
-            self.on_context(self.buffer, tuple(self.context_words))
+            self.on_context("", ())
+        if self.on_pause_changed:
+            self.on_pause_changed(self.paused)
         log.info("Autocomplete %s", "paused" if self.paused else "resumed")
 
     def request_quit(self):
@@ -231,6 +249,16 @@ class KeyboardHook:
 
     def _handle(self, vk: int, process_name: str, blocked: bool,
                 foreground_window: int | None = None) -> bool:
+        ctrl = bool(user32.GetAsyncKeyState(VK_CONTROL) & 0x8000)
+        alt = bool(user32.GetAsyncKeyState(VK_MENU) & 0x8000)
+        if ctrl and alt and vk == VK_Q:
+            user32.PostQuitMessage(0)
+            return True
+        if ctrl and alt and vk == VK_SPACE:
+            self.toggle_pause()
+            return True
+        if self.paused:
+            return False
         process_key = process_name.casefold()
         window_changed = (self._active_window_id is not None
                           and (foreground_window != self._active_window_id
@@ -259,8 +287,6 @@ class KeyboardHook:
             self.last_committed_process = None
             self.last_committed_context = ()
             self._commit_rollback_armed = False
-        ctrl = bool(user32.GetAsyncKeyState(VK_CONTROL) & 0x8000)
-        alt = bool(user32.GetAsyncKeyState(VK_MENU) & 0x8000)
         shift = bool(user32.GetAsyncKeyState(VK_SHIFT) & 0x8000)
         cycle_shortcut = vk == VK_TAB and ctrl and not alt
         plain_tab = vk == VK_TAB and not ctrl and not alt and not shift
@@ -269,13 +295,6 @@ class KeyboardHook:
         if vk == VK_TAB:
             log.info("Tab pressed: process=%s blocked=%s buffer=%r paused=%s",
                      process_name, blocked, self.buffer, self.paused)
-        if ctrl and alt and vk == VK_Q:
-            log.info("Exit hotkey pressed: process=%s blocked=%s; flushing learned words", process_name, blocked)
-            user32.PostQuitMessage(0)
-            return True
-        if ctrl and alt and vk == VK_SPACE:
-            self.toggle_pause()
-            return True
         if ctrl and alt and vk == VK_S:
             if self.on_settings:
                 self.on_settings()

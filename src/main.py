@@ -48,12 +48,16 @@ def _run_application():
                              on_suggestion=overlay.show, on_clear=overlay.hide, config=config)
     worker.start()
     settings_window = SettingsWindow(config, predictor=learner)
+    tray = None
+    def set_paused(paused):
+        hook.set_paused(paused)
+    settings_window.get_paused = lambda: hook.paused
+    settings_window.set_paused = set_paused
     hook = KeyboardHook(worker.submit, worker.accept, on_keypress=worker.cancel_pending,
                         on_word_commit=learner.learn_word, on_word_accept=learner.accept_word,
                         on_word_unlearn=learner.unlearn_word,
                         on_settings=settings_window.open, on_cycle_candidates=worker.cycle,
                         config=config)
-    tray = None
     shutdown_lock = threading.Lock()
     shutdown_done = False
 
@@ -76,7 +80,9 @@ def _run_application():
 
     settings_window.on_reload = reload_dictionaries
     tray = TrayIcon(settings_window.open, hook.toggle_pause, reload_dictionaries,
-                    hook.request_quit, lambda: hook.paused, check_updates=check_for_update)
+                    hook.request_quit, lambda: hook.paused, check_updates=check_for_update,
+                    get_language=lambda: config.get("language", "en"))
+    hook.on_pause_changed = lambda paused: tray.set_paused(paused) if tray is not None else None
     try:
         tray.start()
     except RuntimeError as exc:

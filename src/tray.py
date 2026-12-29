@@ -9,9 +9,9 @@ import webbrowser
 from ctypes import wintypes
 
 if __package__:
-    from .constants import APP_NAME, APP_VERSION
+    from .constants import APP_NAME, APP_VERSION, asset_path
 else:
-    from constants import APP_NAME, APP_VERSION
+    from constants import APP_NAME, APP_VERSION, asset_path
 
 log = logging.getLogger(__name__)
 if os.name != "nt":
@@ -83,6 +83,11 @@ user32.DestroyMenu.argtypes = [wintypes.HMENU]
 user32.DestroyMenu.restype = wintypes.BOOL
 user32.LoadIconW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR]
 user32.LoadIconW.restype = wintypes.HICON
+user32.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
+                              ctypes.c_int, ctypes.c_int, wintypes.UINT]
+user32.LoadImageW.restype = wintypes.HICON
+user32.DestroyIcon.argtypes = [wintypes.HICON]
+user32.DestroyIcon.restype = wintypes.BOOL
 user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
 user32.MessageBoxW.restype = ctypes.c_int
 user32.PostQuitMessage.argtypes = [ctypes.c_int]
@@ -94,11 +99,13 @@ kernel32.GetModuleHandleW.restype = wintypes.HMODULE
 
 WM_APP_TRAY = 0x8030
 WM_APP_TRAY_CLOSE = 0x8031
+WM_APP_TRAY_STATE = 0x8032
 WM_LBUTTONUP, WM_LBUTTONDBLCLK, WM_RBUTTONUP, WM_CONTEXTMENU = 0x0202, 0x0203, 0x0205, 0x007B
 NIM_ADD, NIM_DELETE, NIM_SETVERSION = 0, 2, 4
 NIF_MESSAGE, NIF_ICON, NIF_TIP, NIF_INFO = 1, 2, 4, 0x10
 NIIF_INFO = 1
 IDI_APPLICATION = 32512
+IMAGE_ICON, LR_LOADFROMFILE, LR_DEFAULTSIZE = 1, 0x0010, 0x0040
 TPM_RETURNCMD, TPM_RIGHTBUTTON = 0x0100, 0x0002
 ID_SETTINGS, ID_PAUSE, ID_RELOAD, ID_QUIT, ID_UPDATE = 1001, 1002, 1003, 1004, 1005
 MB_YESNO, MB_ICONQUESTION, IDYES = 0x0004, 0x0020, 6
@@ -106,19 +113,28 @@ MB_YESNO, MB_ICONQUESTION, IDYES = 0x0004, 0x0020, 6
 
 class TrayIcon:
     def __init__(self, open_settings, toggle_pause, reload_dictionaries, quit_app, is_paused,
-                 check_updates=None):
+                 check_updates=None, get_language=None):
         self.open_settings = open_settings
         self.toggle_pause = toggle_pause
         self.reload_dictionaries = reload_dictionaries
         self.quit_app = quit_app
         self.is_paused = is_paused
         self.check_updates = check_updates
+        self.get_language = get_language or (lambda: "en")
         self._thread = None
         self._ready = threading.Event()
         self._hwnd = None
         self._nid = None
         self._wndproc_ref = None
         self._class_name = f"{APP_NAME.title()}Tray_{id(self):x}"
+        self._paused = False
+        self._icons = {"running": None, "paused": None}
+        self._owned_icons = []
+
+    def set_paused(self, paused: bool):
+        self._paused = bool(paused)
+        if self._hwnd:
+            user32.PostMessageW(self._hwnd, WM_APP_TRAY_STATE, int(self._paused), 0)
 
     def start(self):
         self._thread = threading.Thread(target=self._run, name="autocomplete-tray", daemon=True)
@@ -133,15 +149,20 @@ class TrayIcon:
             self._thread.join(timeout=2)
 
     def _show_menu(self):
+        if __package__:
+            from .i18n import translate
+        else:
+            from i18n import translate
+        tr = lambda key: translate(self.get_language(), key)
         menu = user32.CreatePopupMenu()
         if not menu:
             return
-        paused_label = "Resume (Ctrl+Alt+Space)" if self.is_paused() else "Pause (Ctrl+Alt+Space)"
-        user32.AppendMenuW(menu, 0, ID_SETTINGS, "Settings (Ctrl+Alt+S)")
+        paused_label = tr("tray_resume" if self.is_paused() else "tray_pause") + " (Ctrl+Alt+Space)"
+        user32.AppendMenuW(menu, 0, ID_SETTINGS, tr("tray_settings") + " (Ctrl+Alt+S)")
         user32.AppendMenuW(menu, 0, ID_PAUSE, paused_label)
-        user32.AppendMenuW(menu, 0, ID_RELOAD, "Reload dictionaries")
-        user32.AppendMenuW(menu, 0, ID_UPDATE, "Check for updates")
-        user32.AppendMenuW(menu, 0, ID_QUIT, "Quit (Ctrl+Alt+Q)")
+        user32.AppendMenuW(menu, 0, ID_RELOAD, tr("tray_reload"))
+        user32.AppendMenuW(menu, 0, ID_UPDATE, tr("tray_update"))
+        user32.AppendMenuW(menu, 0, ID_QUIT, tr("tray_quit") + " (Ctrl+Alt+Q)")
         point = POINT()
         user32.GetCursorPos(ctypes.byref(point))
         user32.SetForegroundWindow(self._hwnd)
@@ -198,6 +219,19 @@ class TrayIcon:
         shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(self._nid))
 
     def _window_proc(self, hwnd, message, wparam, lparam):
+        if message == WM_APP_TRAY_STATE:
+            if self._nid is not None:
+                if __package__:
+                    from .i18n import translate
+                else:
+                    from i18n import translate
+                state_icon = self._icons["paused" if wparam else "running"]
+                if state_icon:
+                    self._nid.hIcon = state_icon
+                self._nid.uFlags |= NIF_ICON | NIF_TIP
+                self._nid.szTip = f"{APP_NAME} - {translate(self.get_language(), 'paused' if wparam else 'running')}"
+                shell32.Shell_NotifyIconW(1, ctypes.byref(self._nid))  # NIM_MODIFY
+            return 0
         if message == WM_APP_TRAY:
             event = lparam & 0xFFFF
             if event in (WM_LBUTTONUP, WM_LBUTTONDBLCLK):
@@ -208,11 +242,33 @@ class TrayIcon:
         if message == WM_APP_TRAY_CLOSE:
             if self._nid is not None:
                 shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(self._nid))
+            self._release_icons()
             user32.DestroyWindow(hwnd)
             self._hwnd = None
             user32.PostQuitMessage(0)
             return 0
         return user32.DefWindowProcW(hwnd, message, wparam, lparam)
+
+    def _load_icon(self, filename: str):
+        path = asset_path("assets", filename)
+        try:
+            icon = user32.LoadImageW(None, str(path), IMAGE_ICON, 0, 0,
+                                     LR_LOADFROMFILE | LR_DEFAULTSIZE)
+            if icon:
+                self._owned_icons.append(icon)
+                return icon
+        except (OSError, TypeError):
+            log.debug("Could not load tray icon %s", path, exc_info=True)
+        return None
+
+    def _release_icons(self):
+        for icon in self._owned_icons:
+            try:
+                user32.DestroyIcon(icon)
+            except OSError:
+                pass
+        self._owned_icons.clear()
+        self._icons = {"running": None, "paused": None}
 
     def _run(self):
         @WNDPROC
@@ -235,7 +291,11 @@ class TrayIcon:
             self._ready.set()
             return
         icon_resource = ctypes.cast(ctypes.c_void_p(IDI_APPLICATION), wintypes.LPCWSTR)
-        icon = user32.LoadIconW(None, icon_resource)
+        fallback_icon = user32.LoadIconW(None, icon_resource)
+        running_icon = self._load_icon("snapcomplete.ico") or fallback_icon
+        paused_icon = self._load_icon("snapcomplete_paused.ico") or running_icon
+        self._icons = {"running": running_icon, "paused": paused_icon}
+        icon = paused_icon if self._paused else running_icon
         nid = NOTIFYICONDATAW()
         nid.cbSize = ctypes.sizeof(nid)
         nid.hWnd = self._hwnd
@@ -248,6 +308,7 @@ class TrayIcon:
         if not shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid)):
             log.error("Shell_NotifyIconW(NIM_ADD) failed: %d", ctypes.get_last_error())
             self._ready.set()
+            self._release_icons()
             return
         nid.uTimeoutOrVersion = 4  # NOTIFYICON_VERSION_4
         shell32.Shell_NotifyIconW(NIM_SETVERSION, ctypes.byref(nid))
