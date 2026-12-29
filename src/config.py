@@ -9,7 +9,7 @@ from typing import Callable
 
 DEFAULT_SETTINGS = {
     "append_space_on_accept": False,
-    "fallback_corner": "bottom-left",
+    "fallback_corner": "bottom-right",
     "display_mode": "full",
     "show_tab_hint": True,
     "debounce_ms": 250,
@@ -19,6 +19,7 @@ DEFAULT_SETTINGS = {
     "snippets": {},
     "start_with_windows": False,
     "check_updates_on_startup": True,
+    "language": "en",
     "overlay_opacity": 0.88,
     "font_size": 13,
     "padding_x": 10,
@@ -74,6 +75,9 @@ class AppConfig:
         display = values.get("display_mode")
         if display in DISPLAY_MODES:
             result["display_mode"] = display
+        language = values.get("language")
+        if language in ("en", "ru", "uz"):
+            result["language"] = language
         integer_ranges = {
             "debounce_ms": (30, 2000), "min_word_commits": (1, 20),
             "max_suggestions": (1, 3),

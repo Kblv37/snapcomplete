@@ -203,7 +203,21 @@ class PrefixPredictor:
 
     @staticmethod
     def _valid_learned_word(word: str) -> bool:
-        return len(word) >= 3 and PrefixPredictor._valid_context_token(word.casefold())
+        return len(word) >= 2 and PrefixPredictor._valid_context_token(word.casefold())
+
+    def _should_learn_token(self, word: str) -> bool:
+        key = word.casefold()
+        if not self._valid_context_token(key) or len(key) < 2:
+            return False
+        if re.search(r"(.)\1{2,}", key, flags=re.IGNORECASE):
+            return False
+        movement_sets = (set("wasd"), set("цфыв"))
+        if len(key) >= 4 and any(set(key) <= letters for letters in movement_sets):
+            return False
+        # Preserve genuine short words from the shipped dictionaries.
+        if key in self.entries:
+            return True
+        return not any(set(key) <= letters for letters in movement_sets)
 
     def accept_word(self, word: str, context=None) -> None:
         """Promote an explicitly Tab-accepted word immediately."""
@@ -230,6 +244,54 @@ class PrefixPredictor:
             self.flush()
         return existed
 
+    def delete_user_bigram(self, previous: str, following: str) -> bool:
+        previous, following = previous.casefold(), following.casefold()
+        with self._lock:
+            counts = self.user_bigrams.get(previous)
+            existed = bool(counts and following in counts)
+            if existed:
+                old = counts.pop(following)
+                if not counts:
+                    self.user_bigrams.pop(previous, None)
+                self._bigram_entry_count -= 1
+                key = (previous, following)
+                self._pending_bigrams[key] = self._pending_bigrams.get(key, 0) - old
+        if existed:
+            self.flush()
+        return existed
+
+    def delete_user_trigram(self, first: str, second: str, following: str) -> bool:
+        context = (first.casefold(), second.casefold())
+        following = following.casefold()
+        with self._lock:
+            counts = self.user_trigrams.get(context)
+            existed = bool(counts and following in counts)
+            if existed:
+                old = counts.pop(following)
+                if not counts:
+                    self.user_trigrams.pop(context, None)
+                self._trigram_entry_count -= 1
+                key = (*context, following)
+                self._pending_trigrams[key] = self._pending_trigrams.get(key, 0) - old
+        if existed:
+            self.flush()
+        return existed
+
+    def list_user_entries(self, kind: str, query: str = "") -> list[tuple[str, int]]:
+        query = query.casefold()
+        with self._lock:
+            if kind == "words":
+                entries = [(word, count) for word, count in self.user_words.values()]
+            elif kind == "bigrams":
+                entries = [(f"{a} {b}", count) for a, values in self.user_bigrams.items()
+                           for b, count in values.items()]
+            elif kind == "trigrams":
+                entries = [(f"{a} {b} {c}", count) for (a, b), values in self.user_trigrams.items()
+                           for c, count in values.items()]
+            else:
+                raise ValueError(f"Unknown learned entry kind: {kind}")
+        return sorted((entry, count) for entry, count in entries if query in entry.casefold())
+
     def reload(self) -> int:
         """Reload all local dictionary and phrase files after flushing pending changes."""
         self.flush()
@@ -250,10 +312,11 @@ class PrefixPredictor:
     def unlearn_word(self, word: str, context=None) -> None:
         """Undo one recent commit in memory and include the correction in the next batch flush."""
         word = word.strip()
-        if not self._valid_context_token(word.casefold()):
+        if not self._should_learn_token(word):
             return
         key = word.casefold()
         context_words = self._normalize_context(context)
+        context_words = [token for token in context_words if self._should_learn_token(token)]
         with self._lock:
             if self._valid_learned_word(word):
                 pending_count = self.pending_words.get(key)
@@ -282,10 +345,11 @@ class PrefixPredictor:
 
     def learn_word(self, word: str, context=None, *, accepted: bool = False) -> None:
         word = word.strip()
-        if not self._valid_context_token(word.casefold()):
+        if not self._should_learn_token(word):
             return
         key = word.casefold()
         context_words = self._normalize_context(context)
+        context_words = [token for token in context_words if self._should_learn_token(token)]
         with self._lock:
             if context_words and self.use_ngrams:
                 self._change_bigram(context_words[-1], key, 1)

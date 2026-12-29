@@ -4,6 +4,7 @@ __pycache__/
 *.py[cod]
 *.tmp
 *.log
+logs/
 .env
 onnxruntime_profile_*.json
 
