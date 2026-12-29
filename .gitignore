@@ -5,6 +5,9 @@ __pycache__/
 *.tmp
 *.log
 logs/
+build/
+dist/
+*.spec
 .env
 onnxruntime_profile_*.json
 

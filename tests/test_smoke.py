@@ -1,13 +1,16 @@
 import tempfile
 import unittest
 import struct
+import sys
+from unittest import mock
 from pathlib import Path
 
 from src.predictor import PrefixPredictor
 from src.pause_state import PauseState
 from src.config import DEFAULT_SETTINGS, AppConfig
 from src.i18n import localized_choice_mapping, translate
-from src.constants import asset_path
+from src.constants import asset_path, user_data_dir
+from src.settings_gui import set_start_with_windows
 
 
 class PredictorSmokeTests(unittest.TestCase):
@@ -97,6 +100,41 @@ class PredictorSmokeTests(unittest.TestCase):
                 self.assertGreater(length, 64)
                 self.assertEqual(struct.unpack_from(">II", data, offset + 16), (width, height))
             self.assertEqual(sizes, expected)
+
+    def test_frozen_resources_and_portable_user_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = root / "bundle"
+            (bundle / "data").mkdir(parents=True)
+            (bundle / "data" / "en.txt").write_text("frozenword 80\n", encoding="utf-8")
+            executable = root / "portable" / "snapcomplete.exe"
+            executable.parent.mkdir()
+            with (mock.patch.object(sys, "frozen", True, create=True),
+                  mock.patch.object(sys, "_MEIPASS", str(bundle), create=True),
+                  mock.patch.object(sys, "executable", str(executable))):
+                self.assertEqual(asset_path("assets", "snapcomplete.ico"),
+                                 bundle / "assets" / "snapcomplete.ico")
+                self.assertEqual(asset_path("data", "config.example.json"),
+                                 bundle / "data" / "config.example.json")
+                self.assertEqual(user_data_dir(), executable.parent / "data")
+                self.assertEqual(AppConfig().path, executable.parent / "data" / "config.json")
+                predictor = PrefixPredictor()
+                self.assertIn("frozenword", predictor.entries)
+                self.assertEqual(predictor.user_path, executable.parent / "data" / "user_words.txt")
+
+    def test_frozen_startup_shortcut_targets_executable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / "snapcomplete-windows-arm64.exe"
+            with (mock.patch.dict("os.environ", {"APPDATA": directory}),
+                  mock.patch.object(sys, "frozen", True, create=True),
+                  mock.patch.object(sys, "executable", str(executable)),
+                  mock.patch("src.settings_gui.subprocess.run") as run):
+                set_start_with_windows(True)
+            command = run.call_args.args[0][-1]
+            self.assertIn(str(executable), command)
+            self.assertIn("$link.Arguments=''", command)
+            self.assertNotIn("pythonw.exe", command)
+            self.assertNotIn("main.py", command)
 
 
 if __name__ == "__main__":

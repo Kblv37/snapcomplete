@@ -31,23 +31,28 @@ def set_start_with_windows(enabled: bool):
         except FileNotFoundError:
             pass
         return
-    pythonw = Path(sys.executable).with_name("pythonw.exe")
-    if not pythonw.exists():
-        pythonw = ROOT / ".venv" / "Scripts" / "pythonw.exe"
-    if not pythonw.exists():
-        raise FileNotFoundError(f"pythonw.exe not found: {pythonw}")
-    script = ROOT / "src" / "main.py"
+    if getattr(sys, "frozen", False):
+        target = Path(sys.executable).resolve()
+        args = ""
+        working_directory = target.parent
+    else:
+        target = Path(sys.executable).with_name("pythonw.exe")
+        if not target.exists():
+            target = ROOT / ".venv" / "Scripts" / "pythonw.exe"
+        if not target.exists():
+            raise FileNotFoundError(f"pythonw.exe not found: {target}")
+        args = '"' + str(ROOT / "src" / "main.py") + '"'
+        working_directory = ROOT
 
     def psquote(value: str) -> str:
         return "'" + value.replace("'", "''") + "'"
 
-    args = '"' + str(script) + '"'
     command = (
         "$shell=New-Object -ComObject WScript.Shell;"
         f"$link=$shell.CreateShortcut({psquote(str(shortcut))});"
-        f"$link.TargetPath={psquote(str(pythonw))};"
+        f"$link.TargetPath={psquote(str(target))};"
         f"$link.Arguments={psquote(args)};"
-        f"$link.WorkingDirectory={psquote(str(ROOT))};"
+        f"$link.WorkingDirectory={psquote(str(working_directory))};"
         "$link.WindowStyle=7;$link.Save()"
     )
     subprocess.run(

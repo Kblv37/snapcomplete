@@ -11,5 +11,15 @@ SUPPORTED_LANGUAGES = {"en": "English", "ru": "Русский", "uz": "O'zbekcha
 
 def asset_path(*parts: str) -> Path:
     """Resolve bundled assets in source and PyInstaller frozen builds."""
-    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
+    if getattr(sys, "frozen", False):
+        base = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+    else:
+        base = Path(__file__).resolve().parents[1]
     return base.joinpath(*parts)
+
+
+def user_data_dir() -> Path:
+    """Return portable writable data beside a frozen executable, or source data."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "data"
+    return Path(__file__).resolve().parents[1] / "data"

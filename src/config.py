@@ -7,6 +7,11 @@ import threading
 from pathlib import Path
 from typing import Callable
 
+if __package__:
+    from .constants import user_data_dir
+else:
+    from constants import user_data_dir
+
 DEFAULT_SETTINGS = {
     "append_space_on_accept": False,
     "fallback_corner": "bottom-right",
@@ -39,7 +44,7 @@ DISPLAY_MODES = ("full", "suffix")
 
 class AppConfig:
     def __init__(self, path: str | Path | None = None):
-        self.path = Path(path) if path else Path(__file__).resolve().parents[1] / "data" / "config.json"
+        self.path = Path(path) if path else user_data_dir() / "config.json"
         self._lock = threading.RLock()
         self._callbacks: list[Callable[[dict], None]] = []
         self._values = dict(DEFAULT_SETTINGS)

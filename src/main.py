@@ -9,7 +9,7 @@ from ctypes import wintypes
 
 if __package__:
     from .config import AppConfig
-    from .constants import APP_NAME
+    from .constants import APP_NAME, user_data_dir
     from .keyboard_hook import KeyboardHook
     from .overlay import GhostTextOverlay
     from .predictor import PrefixPredictor
@@ -19,7 +19,7 @@ if __package__:
     from .worker import DebouncedWorker
 else:
     from config import AppConfig
-    from constants import APP_NAME
+    from constants import APP_NAME, user_data_dir
     from keyboard_hook import KeyboardHook
     from overlay import GhostTextOverlay
     from predictor import PrefixPredictor
@@ -29,8 +29,15 @@ else:
     from worker import DebouncedWorker
 
 DEBUG_LOGGING = os.environ.get("AUTOCOMPLETE_DEBUG", "0").casefold() in {"1", "true", "yes"}
-logging.basicConfig(level=logging.INFO if DEBUG_LOGGING else logging.WARNING,
-                    format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+LOG_PATH = user_data_dir() / "snapcomplete.log"
+try:
+    LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(level=logging.INFO if DEBUG_LOGGING else logging.WARNING,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+                        filename=str(LOG_PATH), encoding="utf-8")
+except OSError:
+    logging.basicConfig(level=logging.INFO if DEBUG_LOGGING else logging.WARNING,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger(__name__)
 
 

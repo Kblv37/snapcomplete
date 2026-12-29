@@ -11,6 +11,11 @@ import time
 import unicodedata
 from pathlib import Path
 
+if __package__:
+    from .constants import asset_path, user_data_dir
+else:
+    from constants import asset_path, user_data_dir
+
 log = logging.getLogger(__name__)
 
 
@@ -19,7 +24,7 @@ class PrefixPredictor:
 
     def __init__(self, words_path: str | Path | None = None,
                  data_dir: str | Path | None = None, flush_interval: float = 30.0, config=None):
-        self.data_dir = Path(data_dir) if data_dir else Path(__file__).resolve().parents[1] / "data"
+        self.data_dir = Path(data_dir) if data_dir else user_data_dir()
         self.user_path = self.data_dir / "user_words.txt"
         self.bigram_path = self.data_dir / "user_bigrams.txt"
         self.trigram_path = self.data_dir / "user_trigrams.txt"
@@ -29,7 +34,7 @@ class PrefixPredictor:
         if words_path is not None:
             sources = [Path(words_path)]
         else:
-            sources = [self.data_dir / name for name in ("en.txt", "ru.txt", "uz.txt", "words.txt")]
+            sources = [asset_path("data", name) for name in ("en.txt", "ru.txt", "uz.txt", "words.txt")]
         self._word_sources = sources
         self.entries: dict[str, tuple[str, int]] = {}
         for path in sources:
